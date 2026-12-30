@@ -1,6 +1,7 @@
 """MintMap CLI (Django only, standard library only).
 
-  mintmap scan   <project_dir> [--json out.json] [--all-gaps] [--include-tests] [--library-path DIR]
+  mintmap scan   <project_dir> [--json out.json] [--all-gaps] [--queue-only] [--include-tests]
+                 [--library-path DIR]
   mintmap init   <project_dir> [--lock mintmap.lock] [--force]
   mintmap update <project_dir> [--lock mintmap.lock]
   mintmap diff   <project_dir> [--lock mintmap.lock] [--json findings.json]
@@ -144,7 +145,9 @@ def _lock_file_problem(lock_path: str):
     return None
 
 
-def summarize(report: dict, all_gaps: bool = False) -> str:
+def summarize(report: dict, all_gaps: bool = False, queue_only: bool = False) -> str:
+    if queue_only:
+        return "\n".join(_one_line(line) for line in review_queue(report))
     cov = report["coverage"]
     lines = [f"MintMap {report['tool']['version']}  project={report['project']}",
              f"files parsed {cov['files_parsed']}/{cov['files_seen']}  parse failures {len(cov['parse_failures'])}  "
@@ -302,7 +305,9 @@ def main(argv=None) -> int:
         if name == "scan":
             sp.add_argument("--all-gaps", action="store_true",
                             help="list every gap in the text report (by default the first 40 are listed)")
-        if name != "scan":
+            sp.add_argument("--queue-only", action="store_true",
+                            help="print only the review queue (--json still writes the full report)")
+        else:
             sp.add_argument("--lock", help="lock file (default: <project_dir>/mintmap.lock)")
         if name == "init":
             sp.add_argument("--force", action="store_true")
@@ -344,7 +349,7 @@ def main(argv=None) -> int:
         if args.json:
             with open(args.json, "w") as fh:
                 fh.write(dump(report))
-        print(summarize(report, all_gaps=args.all_gaps))
+        print(summarize(report, all_gaps=args.all_gaps, queue_only=args.queue_only))
         return 0
     if args.cmd == "init":
         if os.path.exists(lock_path) and not args.force:

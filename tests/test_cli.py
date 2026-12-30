@@ -5,7 +5,9 @@ import subprocess
 import sys
 import unittest
 
-from mm_testutil import PROTO, copy_fixture, read, write
+from mm_testutil import PROTO, copy_fixture, read, scan, write
+
+from mintmap.cli import summarize
 
 CLI = os.path.join(PROTO, "tests", "_cli.py")
 
@@ -27,6 +29,43 @@ class CliTests(unittest.TestCase):
             rep = json.load(fh)
         self.assertGreater(len(rep["paths"]), 0)
         self.assertIn("coverage", rep)
+
+    def test_scan_queue_only(self):
+        full_json, queue_json = (os.path.join(self.root, n) for n in ("full.json", "queue.json"))
+        full = run("scan", self.root, "--json", full_json)
+        queue = run("scan", self.root, "--queue-only", "--json", queue_json)
+        self.assertEqual((full.returncode, queue.returncode), (0, 0), full.stderr + queue.stderr)
+        # exactly the queue section of the full report: nothing before it, nothing after it
+        start = full.stdout.index("REVIEW QUEUE: ")
+        end = full.stdout.index("PATH DETAILS (check evidence)")
+        self.assertGreater(start, 0)
+        self.assertEqual(queue.stdout, full.stdout[start:end])
+        # the option changes the text only
+        self.assertEqual(read(self.root, "queue.json"), read(self.root, "full.json"))
+        # there is no gap list in this text for --all-gaps to extend
+        both = run("scan", self.root, "--queue-only", "--all-gaps")
+        self.assertEqual((both.returncode, both.stdout), (0, queue.stdout), both.stderr)
+
+    def test_queue_only_text_is_escaped(self):
+        # in memory, so that it also runs where a file name cannot hold these characters (Windows)
+        report = scan(self.root)
+        report["paths"][0]["entry"]["id"] = "accounts.evil\n::error::x.view"
+        text = summarize(report, queue_only=True)
+        self.assertIn("accounts.evil\\n::error::x.view", text)
+        self.assertFalse([line for line in text.splitlines() if line.startswith("::error::")])
+
+    @unittest.skipIf(os.name == "nt", "Windows file names cannot contain a newline or a colon")
+    def test_scan_queue_only_escapes_text_from_the_project(self):
+        write(self.root, "accounts/evil\n::error::x.py",
+              "from django.contrib.auth import login\n\n\ndef view(request):\n    login(request, request.user)\n")
+        r = run("scan", self.root, "--queue-only")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("accounts.evil\\n::error::x.view", r.stdout)
+        self.assertFalse([line for line in r.stdout.splitlines() if line.startswith("::error::")])
+
+    def test_queue_only_is_a_scan_option(self):
+        self.assertIn("--queue-only", run("scan", "--help").stdout)
+        self.assertEqual(run("diff", self.root, "--queue-only").returncode, 128)
 
     def test_init_diff_accept_change_cycle(self):
         self.assertEqual(run("init", self.root, "--lock", self.lock).returncode, 0)
