@@ -34,6 +34,16 @@ SCAN_LIMIT_S = 30          # generous for CI; the dangerous expressions take mil
 NUMBER_LIMIT_S = 10        # one number_literal() call in a child process
 
 
+def _native_fixture_paths(obj):
+    """json.load object_hook: the stored snapshots use `/` in file paths, a scan reports them with `os.sep`."""
+    if "file" in obj:
+        obj["file"] = obj["file"].replace("/", os.sep)
+    for index, key in enumerate(obj.get("gaps", [])):
+        kind, file, rest = key.split("|", 2)
+        obj["gaps"][index] = "|".join((kind, file.replace("/", os.sep), rest))
+    return obj
+
+
 def expr(text):
     return ast.parse(text, mode="eval").body
 
@@ -197,7 +207,7 @@ class PathStabilityTests(unittest.TestCase):
         with open(out_json, encoding="utf-8") as f:
             now = json.load(f)
         with open(BASELINE, encoding="utf-8") as f:
-            base = json.load(f)
+            base = json.load(f, object_hook=_native_fixture_paths)
         now_paths = [{"id": p["id"], "entry_id": p["entry"]["id"], "chain": p["chain"],
                       "fingerprint": p["fingerprint"], "gaps": p["gaps"]} for p in now["paths"]]
         self.assertEqual(now_paths, base["paths"])
@@ -219,7 +229,7 @@ class FixtureStabilityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with open(cls.BASELINE, encoding="utf-8") as f:
-            cls.base = json.load(f)["projects"]
+            cls.base = json.load(f, object_hook=_native_fixture_paths)["projects"]
 
     def scan(self, root):
         tmp = tempfile.mkdtemp(prefix="mintmap-v8-fix-")
