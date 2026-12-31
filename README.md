@@ -173,6 +173,8 @@ resolve library view aliases in some layouts. In our evaluation it changed no re
 modules that `DJANGO_SETTINGS_MODULE` literals in the code name and, as alternatives, every other leaf settings
 module except test settings. Give `init`, `update` and `diff` (or the Action's `settings` input) the same module: a
 `diff` that analyses other settings modules than the lock reports a `coverage_regression`.
+A module that does not exist exits 128. One that exists but holds no settings, such as `shop.urls`, is analysed all
+the same: look for `missing_setting` gaps on `ROOT_URLCONF` and `MIDDLEWARE`, which suggest a wrong module name.
 
 ## GitHub Action
 
